@@ -12,3 +12,4 @@ __pycache__/
 /knowledge/local/
 /prompts/local/
 /.rag/
+/.pgdata/

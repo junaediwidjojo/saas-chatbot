@@ -11,6 +11,10 @@ const photoInput = document.querySelector('#photo');
 const attachment = document.querySelector('#attachment');
 const attachmentName = document.querySelector('#attachment-name');
 const removePhoto = document.querySelector('#remove-photo');
+const identity = document.querySelector('#identity');
+const customerSelect = document.querySelector('#customer');
+const ORDER_STATUS = { pending_payment: 'Waiting for payment', processing: 'Being prepared', shipped: 'Shipped',
+  delivered: 'Delivered', cancelled: 'Cancelled' };
 const DEFAULT_PHOTO_QUESTION = 'Ini produk atau fitur apa, dan bagaimana cara memakainya?';
 let busy = false;
 let selectedPhoto = null;
@@ -46,6 +50,17 @@ function identificationText(identification) {
   if (identification.status === 'ambiguous') return `Photo check: not sure which one. Possible: ${identification.candidate_names.join(', ')}.`;
   if (identification.status === 'unclear_image') return 'Photo check: the image is too unclear to identify.';
   return 'Photo check: nothing supported was recognized.';
+}
+
+function orderText(order) {
+  const items = order.items.map((item) => `${item.quantity}× ${item.name}`).join(', ');
+  let text = `${order.order_id} · ${ORDER_STATUS[order.status] || order.status} · ${items}`;
+  if (order.shipment) {
+    text += ` · ${order.shipment.carrier} ${order.shipment.tracking_number} (${order.shipment.status.replaceAll('_', ' ')}`;
+    text += order.shipment.estimated_delivery ? `, est. ${order.shipment.estimated_delivery})` : ')';
+  }
+  if (order.returns.length) text += ` · Return ${order.returns[order.returns.length - 1].status}`;
+  return text;
 }
 
 function citationText(citation) {
@@ -125,6 +140,15 @@ function addMessage(role, text, response = null, photoName = '') {
     check.className = 'photo-note';
     check.textContent = identificationText(response.identification);
     article.append(check);
+  }
+  // Order lines come straight from the database tool result, not from the model's text.
+  if (response && Array.isArray(response.orders)) {
+    for (const order of response.orders) {
+      const card = document.createElement('p');
+      card.className = 'order-note';
+      card.textContent = 'Order record: ' + orderText(order);
+      article.append(card);
+    }
   }
   if (response && Array.isArray(response.citations) && response.citations.length) {
     const sources = document.createElement('p');
@@ -285,4 +309,31 @@ async function checkConfiguration() {
   if (!busy) status.textContent = idleStatus;
 }
 
+async function loadCustomers() {
+  const response = await fetch('/dev/customers', { signal: AbortSignal.timeout(5000) });
+  if (response.status === 404) return;
+  identity.hidden = false;
+  if (!response.ok) {
+    customerSelect.disabled = true;
+    customerSelect.options[0].textContent = 'Order database offline';
+    return;
+  }
+  const data = await response.json();
+  for (const customer of data.customers) customerSelect.add(new Option(customer.display_name, customer.handle));
+  customerSelect.value = data.current || '';
+}
+
+customerSelect.addEventListener('change', async () => {
+  const handle = customerSelect.value;
+  const response = await fetch('/dev/session', handle
+    ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ handle }) }
+    : { method: 'DELETE' });
+  if (!response.ok) {
+    error.textContent = 'Could not switch the demo customer. Is the order database running?';
+    error.hidden = false;
+  }
+  status.textContent = handle ? `Signed in as ${customerSelect.selectedOptions[0].textContent}` : idleStatus;
+});
+
 const configurationReady = checkConfiguration();
+loadCustomers().catch(() => {});

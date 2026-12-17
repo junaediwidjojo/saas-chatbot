@@ -2,7 +2,7 @@
 
 A staged AI engineering learning project: build a customer-support chatbot for a **SaaS company**, with fictional committed examples and optional local business knowledge, one concept at a time.
 
-Steps 01–05 are implemented with Python, FastAPI, a plain HTML/CSS/JavaScript frontend, and the official OpenAI SDK. Replies follow a validated contract and use retrieved passages from your selected knowledge file and product-manual PDFs, with source and page citations. A product photo can be attached; a vision model proposes which supported product it shows. The committed examples are fictional; your local dataset can describe your own SaaS. SQLite is used only as the retrieval index; no customer database is connected. The Git repository is hosted at [junaediwidjojo/saas-chatbot](https://github.com/junaediwidjojo/saas-chatbot).
+Steps 01–06 are implemented with Python, FastAPI, a plain HTML/CSS/JavaScript frontend, and the official OpenAI SDK. Replies follow a validated contract and use retrieved passages from your selected knowledge file and product-manual PDFs, with source and page citations. A product photo can be attached; a vision model proposes which supported product it shows. The committed examples are fictional; your local dataset can describe your own SaaS. SQLite is used only as the retrieval index. Step 06 adds a local PostgreSQL database of fictional customers and orders, read through one tool, `get_order_status`, for the signed-in demo customer. The Git repository is hosted at [junaediwidjojo/saas-chatbot](https://github.com/junaediwidjojo/saas-chatbot).
 
 ## How we will build it
 
@@ -67,7 +67,7 @@ Without a key, the interface still loads and shows a setup message. Once configu
 
 ## Try it
 
-For the DemoBuilder RAG fixture, ask “Apakah Gold punya fitur formulir?” and “Apa kebijakan refund langganan umum?” The first requires Gold inheritance plus Silver features; the second should acknowledge missing general refund information. For your local Jagel dataset, also try “Berapa harga paket Silver?”, “Bagaimana membuat ojek online?”, and “Apakah remote support gratis untuk Platinum?” The assistant has no private records or tools. Prompt instructions and a valid schema do not guarantee factual correctness.
+For the DemoBuilder RAG fixture, ask “Apakah Gold punya fitur formulir?” and “Apa kebijakan refund langganan umum?” The first requires Gold inheritance plus Silver features; the second should acknowledge missing general refund information. For your local Jagel dataset, also try “Berapa harga paket Silver?”, “Bagaimana membuat ojek online?”, and “Apakah remote support gratis untuk Platinum?” Knowledge answers never read private records; order lookups (Step 06, below) use only the fictional order database. Prompt instructions and a valid schema do not guarantee factual correctness.
 
 For Step 05, select **＋ Photo** and attach an image from [steps/05-sample-images/](steps/05-sample-images/), e.g. `tp58-labelled.png` with “Bagaimana cara menghubungkan Bluetooth printer ini?” (cited manual pages) or `printer-label-unreadable.png` (asks which model). Sending only a photo uses a default question.
 
@@ -131,7 +131,7 @@ Step 02 adds provider-enforced JSON schema output and strict Pydantic backend va
 
 ## Topic boundaries
 
-The active prompt is `support-v7`; earlier prompt versions are preserved for comparison. Greetings and SaaS support questions are allowed. Unrelated code, mathematics, poems, and trivia use `out_of_scope`. The backend discards the model's answer and returns a fixed Indonesian scope reminder with `requires_human=false` and `confidence=null`. This uses the existing single generation on the normal path; no separate classifier call is added.
+The active prompt is `support-v8`; earlier prompt versions are preserved for comparison. Greetings and SaaS support questions are allowed. Unrelated code, mathematics, poems, and trivia use `out_of_scope`. The backend discards the model's answer and returns a fixed Indonesian scope reminder with `requires_human=false` and `confidence=null`. This uses the existing single generation on the normal path; no separate classifier call is added.
 
 Mixed requests should answer only the product-related portion and decline the rest. Missing product facts still use `unknown` and recommend human support. Classification and mixed-answer compliance depend on the model; the fixed reply applies only when it selects `out_of_scope`. Restart the server to load the new prompt.
 
@@ -201,12 +201,17 @@ The seven frontend tests run the actual chat script with a simulated DOM and pro
 - `prompts/identify-v2.txt` — photo/screenshot identification rules.
 - `app/memory.py` — shared memory limits, validation, size heuristic, and selection of older exchanges.
 - `prompts/summarize-v1.txt` — summary update instructions.
-- `prompts/support-v7.txt` — versioned behavior rules (v6 added manuals and photos; v7 words them for screenshots too).
+- `prompts/support-v8.txt` — versioned behavior rules (v6 added manuals and photos, v7 screenshots, v8 the order tool).
+- `app/orders.py` — order tool: argument validation, owner-scoped SQL, sanitized result.
+- `app/tools.py` — tool registry, provider tool formats, and the dispatcher.
+- `app/identity.py` — development-only customer sessions.
+- `app/db.py`, `db/` — migrations, read-only role, and fictional seed data.
 - `knowledge/mock-saas.example.md` — committed fictional example; `knowledge/mock-saas.md` is your ignored local copy.
 - `app/static/index.html` — chat page structure.
 - `app/static/chat.js` — send, render, clear, and retry behavior.
 - `app/static/style.css` — responsive layout and visual styling.
 - `tests/test_chat.py` — isolated SDK and API checks.
+- `tests/test_orders.py` — order tool, identity, tool loop, and guard checks (plus live PostgreSQL checks when running).
 
 Official references: [Fireworks OpenAI compatibility](https://docs.fireworks.ai/tools-sdks/openai-compatibility), [DeepSeek V4.1 Flash on Fireworks](https://fireworks.ai/models/deepseek-ai/deepseek-v4p1-flash), [OpenAI quickstart](https://developers.openai.com/api/docs/quickstart) and [text generation](https://developers.openai.com/api/docs/guides/text).
 
@@ -218,8 +223,8 @@ Official references: [Fireworks OpenAI compatibility](https://docs.fireworks.ai/
 | 02 | [Structured instructions and outputs](steps/02-structured-instructions.md) | Implemented; mock knowledge and validated replies |
 | 03 | [First text RAG](steps/03-first-rag.md) | Implemented; fixture and custom knowledge verified |
 | 04 | [Improve retrieval](steps/04-better-retrieval.md) | Complete |
-| 05 | [Multimodal RAG](steps/05-multimodal-rag.md) | Complete; verified with fictional manuals and local Jagel guides (screenshots). Next: Step 06 |
-| 06 | [Read-only database tools](steps/06-database-tools.md) | Not started |
+| 05 | [Multimodal RAG](steps/05-multimodal-rag.md) | Complete; verified with fictional manuals and local Jagel guides (screenshots) |
+| 06 | [Read-only database tools](steps/06-database-tools.md) | Complete; PostgreSQL order tool verified live with seeded customers. Next: Step 07 |
 | 07 | [Controlled tools and authorization](steps/07-tool-boundaries.md) | Not started |
 | 08 | [Combine RAG and tools](steps/08-rag-and-tools.md) | Not started |
 | 09 | [Confirmed write actions](steps/09-confirmed-actions.md) | Not started |
@@ -276,3 +281,17 @@ Typing a model number such as “TP-80” in a text question applies the same ma
 The vision model defaults to the chat model (`deepseek-v4p1-flash` accepts images on Fireworks). Set `FIREWORKS_VISION_MODEL` or `OPENAI_VISION_MODEL` to change it, `SAAS_MANUALS_DIR` to use your own catalog folder, or `SAAS_MANUALS_DIR=` (empty) to disable manuals and photos. Re-ingest after any catalog or PDF change. Photos are sent to your provider and never stored.
 
 See [Step 05 notes](steps/05-multimodal-rag.md) for concepts, live results, and limitations.
+
+## Step 06: read-only order tool
+
+Start the isolated local PostgreSQL (socket only, data in the ignored `.pgdata/`, about 15 MB of RAM), then apply migrations and fictional seed data. Both commands are safe to re-run:
+
+```sh
+./scripts/dev_postgres.sh init      # first time: creates .pgdata/ and starts it; later: ./scripts/dev_postgres.sh start
+.venv/bin/python -m app.db migrate
+.venv/bin/python -m app.db seed
+```
+
+Restart the server, choose a **Demo customer** at the top of the page, and ask “Pesanan ORD-1001 saya sudah sampai mana?”. Ayu owns ORD-1001, ORD-1002 (with a return request), and ORD-1005; Budi owns ORD-1003 and ORD-1004; Citra has none. Picking Budi and asking about ORD-1001 shows that guessing another customer's order number returns “not found”. Stop the database with `./scripts/dev_postgres.sh stop`.
+
+The model sees one tool, `get_order_status(order_id)`, alongside the usual JSON schema. The customer is never a tool argument: the backend takes it from the server-side session cookie. The backend validates arguments, runs owner-scoped parameterized SQL as a SELECT-only, read-only role, and returns a sanitized result (no address, email, or phone). It allows at most 3 tool rounds of 3 calls. When no order was found because the order is missing, the customer is not signed in, or the database is down, the backend writes the reply itself. An answer that mentions an order number the backend did not check in that turn is rejected. Order lines under a reply come from the database, not the model. The demo-customer picker is a development identity, not authentication; Step 07 replaces it. See [Step 06 notes](steps/06-database-tools.md).

@@ -54,6 +54,9 @@ def isolate_configuration(monkeypatch, request):
     monkeypatch.setenv("FIREWORKS_MODEL", "test-model")
     # Tests use the committed example, never the user's private local knowledge.
     monkeypatch.setenv("SAAS_KNOWLEDGE_FILE", "knowledge/mock-saas.example.md")
+    # Order tests inject a fake repository; nothing here may reach a real database.
+    monkeypatch.setenv("DATABASE_URL", "postgresql://nobody@/none?host=/nonexistent&port=1")
+    monkeypatch.setenv("DEV_IDENTITY", "true")
     return request.param
 
 
@@ -109,7 +112,7 @@ def test_sdk_round_trip_and_single_turn_boundary(provider, isolate_configuration
     with TestClient(main.app) as client:
         response = client.post("/chat", json={"message": "  Hello  "})
         assert response.status_code == 200
-        assert response.json() == {**VALID_REPLY, "citations": []}
+        assert response.json() == {**VALID_REPLY, "citations": [], "orders": []}
         prompt = main.load_system_prompt()
         client.post("/chat", json={"message": "Second question"})
     first, second = provider["requests"]
@@ -132,7 +135,7 @@ def test_sdk_round_trip_and_single_turn_boundary(provider, isolate_configuration
     assert first["model"] == "test-model"
     assert format_config["schema"] == main.ASSISTANT_JSON_SCHEMA
     assert format_config["strict"] is True
-    assert "CloudDesk" in prompt and "Prompt version: support-v7" in prompt
+    assert "CloudDesk" in prompt and "Prompt version: support-v8" in prompt
 
 
 @pytest.mark.parametrize("payload", [
@@ -149,7 +152,7 @@ def test_missing_key_keeps_ui_available(isolate_configuration):
     with TestClient(main.app) as client:
         assert client.get("/").status_code == 200
         assert client.get("/health").json() == {"status": "ok", "configured": False, "memory_limits": main.MEMORY_LIMITS, "rag_ready": True, "product_name": "CloudDesk",
-            "image_upload": {"enabled": True, "max_bytes": 5 * 1024 * 1024, "types": ["image/png", "image/jpeg", "image/webp"]}}
+            "image_upload": {"enabled": True, "max_bytes": 5 * 1024 * 1024, "types": ["image/png", "image/jpeg", "image/webp"]}, "dev_identity": True}
         response = client.post("/chat", json={"message": "Hello"})
         assert response.status_code == 503
         key_name = "FIREWORKS_API_KEY" if isolate_configuration == "fireworks" else "OPENAI_API_KEY"
@@ -190,7 +193,7 @@ def test_empty_and_incomplete_replies_are_not_success(provider, text, response_s
     with TestClient(main.app) as client:
         response = client.post("/chat", json={"message": "Hello"})
     assert response.status_code == 200
-    assert response.json() == {**main.fallback_response().model_dump(), "citations": []}
+    assert response.json() == {**main.fallback_response().model_dump(), "citations": [], "orders": []}
     assert len(provider["requests"]) == 2
 
 
@@ -220,7 +223,7 @@ def test_invalid_output_is_bounded_and_never_leaked(provider, invalid):
     with TestClient(main.app) as client:
         response = client.post("/chat", json={"message": "Hello"})
     assert response.status_code == 200
-    assert response.json() == {**main.fallback_response().model_dump(), "citations": []}
+    assert response.json() == {**main.fallback_response().model_dump(), "citations": [], "orders": []}
     assert len(provider["requests"]) == 2
     assert "PRIVATE SECRET" not in response.text
     assert "previous generation was invalid" in json.dumps(provider["requests"][1])
@@ -230,7 +233,7 @@ def test_one_invalid_output_can_recover(provider):
     provider["texts"] = ["not JSON", json.dumps(VALID_REPLY)]
     with TestClient(main.app) as client:
         response = client.post("/chat", json={"message": "Hello"})
-    assert response.json() == {**VALID_REPLY, "citations": []}
+    assert response.json() == {**VALID_REPLY, "citations": [], "orders": []}
     assert len(provider["requests"]) == 2
 
 
@@ -238,7 +241,7 @@ def test_confidence_can_be_omitted_and_answer_is_trimmed(provider):
     provider["text"] = json.dumps({"intent": "product", "answer": "  Demo task boards.  ", "requires_human": False, "citation_ids": ["test-source"]})
     with TestClient(main.app) as client:
         response = client.post("/chat", json={"message": "What is CloudDesk?"})
-    assert response.json() == {"intent": "product", "answer": "Demo task boards.", "requires_human": False, "confidence": None, "citation_ids": ["test-source"], "citations": [TEST_CITATION]}
+    assert response.json() == {"intent": "product", "answer": "Demo task boards.", "requires_human": False, "confidence": None, "citation_ids": ["test-source"], "citations": [TEST_CITATION], "orders": []}
 
 
 def test_explicit_provider_refusal_is_not_retried(provider):
@@ -269,7 +272,7 @@ def test_examples_fit_contract_and_preserve_current_question(provider):
             provider["text"] = json.dumps(reply)
             response = client.post("/chat", json={"message": example["question"]})
             assert response.status_code == 200
-            assert response.json() == {**reply, "citations": [TEST_CITATION] if reply["citation_ids"] else []}
+            assert response.json() == {**reply, "citations": [TEST_CITATION] if reply["citation_ids"] else [], "orders": []}
     assert len(provider["requests"]) == len(examples)
 
 
@@ -297,7 +300,7 @@ def test_out_of_scope_replaces_model_content_without_escalation(provider, questi
     with TestClient(main.app) as client:
         response = client.post("/chat", json={"message": question})
     assert response.status_code == 200
-    assert response.json() == {**main.out_of_scope_response().model_dump(), "citations": []}
+    assert response.json() == {**main.out_of_scope_response().model_dump(), "citations": [], "orders": []}
     assert "is_fibonacci" not in response.text
     assert len(provider["requests"]) == 1
 
@@ -311,7 +314,7 @@ def test_mixed_request_preserves_product_answer(provider):
     provider["text"] = json.dumps(reply)
     with TestClient(main.app) as client:
         response = client.post('/chat', json={"message": "Berapa harga paket Team dan buatkan fungsi Fibonacci?"})
-    assert response.json() == {**reply, "citations": [TEST_CITATION]}
+    assert response.json() == {**reply, "citations": [TEST_CITATION], "orders": []}
     assert len(provider["requests"]) == 1
 
 
@@ -515,7 +518,7 @@ def test_empty_retrieval_cannot_support_a_factual_answer(provider, monkeypatch):
 
 def test_no_full_knowledge_is_in_system_prompt():
     prompt = main.load_system_prompt()
-    assert 'support-v7' in prompt
+    assert 'support-v8' in prompt
     assert 'USD 29' not in prompt
     assert 'CSV exports' not in prompt
 

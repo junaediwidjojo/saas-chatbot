@@ -8,3 +8,5 @@ pdfplumber==0.11.11
 pillow==13.0.0
 # Step 05: FastAPI multipart form parsing for photo uploads.
 python-multipart==0.0.34
+# Step 06: PostgreSQL driver for the read-only order tool (binary wheel: no local libpq build).
+psycopg[binary]==3.3.10

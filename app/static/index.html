@@ -13,7 +13,11 @@
     <main class="shell">
       <header class="masthead">
         <a class="brand" href="/" aria-label="SaaS chatbot home">saas<span>●</span></a>
-        <span class="edition">THE LEARNING SERIES / 05</span>
+        <span class="edition">THE LEARNING SERIES / 06</span>
+        <label id="identity" class="identity" hidden>Demo customer
+          <select id="customer" aria-describedby="identity-note"><option value="">Not signed in</option></select>
+          <span id="identity-note" class="sr-only">Development identity: picks a seeded fictional customer for order lookups.</span>
+        </label>
       </header>
 
       <section class="intro" aria-labelledby="title">
@@ -33,6 +37,7 @@
         <div class="suggestions" aria-label="Example questions">
           <button type="button" data-question="Paket apa saja yang tersedia dan apa bedanya?">Explore plans <span aria-hidden="true">↗</span></button>
           <button type="button" data-question="Apa kebijakan refund umum?">Ask about refunds <span aria-hidden="true">↗</span></button>
+          <button type="button" data-question="Pesanan ORD-1001 saya sudah sampai mana?">Track ORD-1001 <span aria-hidden="true">↗</span></button>
         </div>
         <form id="chat-form">
           <label class="sr-only" for="message">Your message</label>
@@ -48,7 +53,7 @@
         </form>
       </section>
 
-      <footer><span class="footnote-mark" aria-hidden="true">✳</span><p>Answers depend on the selected knowledge. Account lookup and account changes aren’t connected.<br>Recent exchanges and a summary of earlier messages provide context. Clear chat or refresh resets both.<br>Photos are re-encoded without location data, sent to the AI provider for identification, and not stored.</p></footer>
+      <footer><span class="footnote-mark" aria-hidden="true">✳</span><p>Answers depend on the selected knowledge. Order status lookups use fictional demo data for the selected demo customer; changes to orders and accounts aren’t connected.<br>Recent exchanges and a summary of earlier messages provide context. Clear chat or refresh resets both.<br>Photos are re-encoded without location data, sent to the AI provider for identification, and not stored.</p></footer>
     </main>
   </body>
 </html>
