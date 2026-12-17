@@ -10,6 +10,7 @@ from psycopg.rows import dict_row
 from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints, ValidationError
 
 ORDER_ID_PATTERN = r"^ORD-[0-9]{4,8}$"
+UTC_SESSION = "-c TimeZone=UTC"  # Timestamps reach the model and UI in UTC, whatever the server locale.
 log = logging.getLogger("app.tools")
 
 
@@ -28,6 +29,7 @@ class Shipment(BaseModel):
     carrier: str
     tracking_number: str
     status: Literal["label_created", "in_transit", "out_for_delivery", "delivered", "exception"]
+    shipped_at: datetime | None
     estimated_delivery: date | None
     delivered_at: datetime | None
 
@@ -72,7 +74,7 @@ SELECT p.name, i.quantity FROM order_items i JOIN products p ON p.id = i.product
 WHERE i.order_id = %(id)s ORDER BY p.name
 """
 SHIPMENT_SQL = """
-SELECT carrier, tracking_number, status, estimated_delivery, delivered_at FROM shipments WHERE order_id = %(id)s
+SELECT carrier, tracking_number, status, shipped_at, estimated_delivery, delivered_at FROM shipments WHERE order_id = %(id)s
 """
 RETURNS_SQL = "SELECT status, requested_at FROM returns WHERE order_id = %(id)s ORDER BY requested_at"
 
@@ -89,7 +91,7 @@ class PostgresOrders:
     async def order_status(self, customer_id: int, order_id: str) -> OrderStatus | None:
         try:
             async with await psycopg.AsyncConnection.connect(
-                    self.url, connect_timeout=self.connect_timeout, row_factory=dict_row) as connection:
+                    self.url, connect_timeout=self.connect_timeout, row_factory=dict_row, options=UTC_SESSION) as connection:
                 # Ownership is part of the WHERE clause: another customer's order is indistinguishable from a missing one.
                 order = await (await connection.execute(
                     ORDER_SQL, {"order_id": order_id, "customer_id": customer_id})).fetchone()
@@ -109,7 +111,7 @@ class PostgresOrders:
     async def customers(self) -> list[dict]:
         try:
             async with await psycopg.AsyncConnection.connect(
-                    self.url, connect_timeout=self.connect_timeout, row_factory=dict_row) as connection:
+                    self.url, connect_timeout=self.connect_timeout, row_factory=dict_row, options=UTC_SESSION) as connection:
                 return await (await connection.execute(
                     "SELECT id, handle, display_name FROM customers ORDER BY handle")).fetchall()
         except psycopg.Error as error:

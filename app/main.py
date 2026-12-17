@@ -25,13 +25,14 @@ from pydantic import BaseModel, Field, StringConstraints, ValidationError, model
 
 from app.schemas import (
     ASSISTANT_JSON_SCHEMA, AssistantResponse, ChatResponse, PhotoChatResponse, cited_response, fallback_response,
-    order_failure_response, out_of_scope_response, refusal_response, verified_order_response,
+    ORDER_MENTION, order_failure_response, out_of_scope_response, refusal_response, verified_order_response,
 )
 from app.db import app_database_url
 from app.identity import COOKIE, Customer, DevSessions, dev_identity_enabled
 from app.orders import DatabaseUnavailable, PostgresOrders, ToolResult
 from app.tools import (
-    MAX_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, ToolCall, ToolContext, call_messages, execute, provider_tools, result_message,
+    MAX_CALLS_PER_ROUND, MAX_TOOL_ROUNDS, ToolCall, ToolContext, call_messages, execute, forced_choice, provider_tools,
+    result_message,
 )
 from app.knowledge import manuals_catalog_path, project_path
 from app.manuals import CatalogError, load_catalog
@@ -233,7 +234,7 @@ class GenerationRequest:
     model: str | None = None  # Defaults to the chat model.
     image: str | None = None  # Validated JPEG data URL, sent as the final user message.
     tools: list[dict] | None = None
-    tool_choice: str = "auto"
+    tool_choice: str | dict = "auto"
 
 
 @dataclass
@@ -264,16 +265,19 @@ async def generate_turn(state, generation: GenerationRequest) -> ModelTurn:
     model = generation.model or state.model
     tool_options = {"tools": generation.tools, "tool_choice": generation.tool_choice} if generation.tools else {}
     if state.provider == "fireworks":
+        # Fireworks lets the JSON schema win over a forced tool, so a forced call is sent without it.
+        forced = isinstance(generation.tool_choice, dict) and generation.tools
+        output_format = {} if forced else {"response_format": {
+            "type": "json_schema",
+            "json_schema": {"name": generation.name, "schema": generation.schema, "strict": True},
+        }}
         response = await state.openai.chat.completions.create(
             model=model,
             messages=[
                 {"role": "system", "content": generation.instructions},
                 *conversation,
             ],
-            response_format={
-                "type": "json_schema",
-                "json_schema": {"name": generation.name, "schema": generation.schema, "strict": True},
-            },
+            **output_format,
             max_tokens=generation.max_output_tokens,
             reasoning_effort="none",
             **tool_options,
@@ -341,13 +345,16 @@ async def generate_reply(state, operation: ReplyRequest) -> ChatResponse | None:
     conversation.append({"role": "user", "content": body.message})
     context = operation.tools
     results: list[ToolResult] = []
+    # A typed order number always gets a real lookup: the model sometimes replies "let me check" without calling.
+    must_look_up = context is not None and ORDER_MENTION.search(body.message) is not None
     # The last round withholds tools, so the loop always ends with an answer or a rejection.
     for round_number in range(MAX_TOOL_ROUNDS + 1 if context else 1):
         last_round = round_number == MAX_TOOL_ROUNDS
+        choice = "none" if last_round else forced_choice(state.provider) if must_look_up and round_number == 0 else "auto"
         turn = await generate_turn(state, GenerationRequest(
             instructions=instructions, conversation=conversation,
             schema=ASSISTANT_JSON_SCHEMA, name="AssistantResponse",
-            tools=provider_tools(state.provider) if context else None, tool_choice="none" if last_round else "auto",
+            tools=provider_tools(state.provider) if context else None, tool_choice=choice,
         ))
         if turn.refusal:
             return refusal_response()

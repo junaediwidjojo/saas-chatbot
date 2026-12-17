@@ -26,7 +26,7 @@ AYU, BUDI = 1, 2
 ORDER = OrderStatus(order_id="ORD-1001", status="shipped", placed_at=datetime(2026, 12, 10, tzinfo=timezone.utc),
                     total_idr=725000, items=[{"name": "DemoPrint TP-58 thermal printer", "quantity": 1}],
                     shipment={"carrier": "DemoExpress", "tracking_number": "DX-TEST-0001", "status": "in_transit",
-                              "estimated_delivery": "2026-12-18", "delivered_at": None}, returns=[])
+                              "shipped_at": "2026-12-11T07:00:00Z", "estimated_delivery": "2026-12-18", "delivered_at": None}, returns=[])
 ORDER_REPLY = {"intent": "order", "answer": "Pesanan ORD-1001 sedang dikirim oleh DemoExpress.",
                "requires_human": False, "confidence": None, "citation_ids": []}
 GENERAL_REPLY = {"intent": "general", "answer": "Boleh tahu nomor pesanannya?", "requires_human": False,
@@ -141,7 +141,7 @@ def test_signed_in_customer_gets_their_order_status_from_the_tool(chat):
     first, second = chat["requests"]
     tools = first["tools"]
     names = [tool.get("name") or tool["function"]["name"] for tool in tools]
-    assert names == ["get_order_status"] and first["tool_choice"] == "auto"
+    assert names == ["get_order_status"] and "get_order_status" in json.dumps(first["tool_choice"])
     sent = tool_outputs(chat, 1)
     assert sent == [{"outcome": "found", "order_id": "ORD-1001", "order": ORDER.model_dump(mode="json", exclude_none=True)}]
     assert not {"address", "email", "phone", "customer_id", "shipping_address"} & set(json.dumps(sent).split('"'))
@@ -283,7 +283,20 @@ def test_tool_loop_is_bounded(chat):
     assert body["intent"] == "fallback"
     per_attempt = MAX_TOOL_ROUNDS + 1
     assert len(chat["requests"]) == main.MAX_OUTPUT_ATTEMPTS * per_attempt
-    assert [r["tool_choice"] for r in chat["requests"][:per_attempt]] == ["auto"] * MAX_TOOL_ROUNDS + ["none"]
+    choices = [r["tool_choice"] for r in chat["requests"][:per_attempt]]
+    assert choices[1:] == ["auto"] * (MAX_TOOL_ROUNDS - 1) + ["none"]
+
+
+@pytest.mark.parametrize("message, forced", [("ORD-1002 diterima tanggal berapa?", True),
+                                             ("Pesanan saya kok belum sampai?", False)])
+def test_typed_order_number_forces_a_real_lookup_first(chat, message, forced):
+    sign_in(chat, "ayu")
+    chat["script"] = [reply(GENERAL_REPLY)]
+    ask(chat, message)
+    choice = chat["requests"][0]["tool_choice"]
+    assert (choice != "auto") is forced
+    if forced:
+        assert "get_order_status" in json.dumps(choice)
 
 
 def test_too_many_calls_in_one_round_are_rejected(chat):
@@ -372,6 +385,7 @@ def test_postgres_scopes_orders_to_the_owner(monkeypatch):
     customers = {row["handle"]: row["id"] for row in asyncio.run(repository.customers())}
     own = asyncio.run(repository.order_status(customers["ayu"], "ORD-1001"))
     assert own.status == "shipped" and own.shipment.status == "in_transit"
+    assert own.shipment.shipped_at.isoformat() == "2026-12-11T07:00:00+00:00"
     assert [item.name for item in own.items] == ["DemoPrint TP-58 thermal printer", "Thermal paper 58 mm (10 rolls)"]
     assert "shipping_address" not in own.model_dump()
     assert asyncio.run(repository.order_status(customers["budi"], "ORD-1001")) is None
@@ -391,3 +405,14 @@ def test_unreachable_database_raises_unavailable():
     repository = PostgresOrders("postgresql://nobody@/none?host=/nonexistent&port=1", connect_timeout=1)
     with pytest.raises(DatabaseUnavailable):
         asyncio.run(repository.order_status(AYU, "ORD-1001"))
+
+
+def test_forced_lookup_on_fireworks_drops_the_json_schema_for_that_call_only(chat):
+    sign_in(chat, "ayu")
+    chat["script"] = [call(), reply(ORDER_REPLY)]
+    ask(chat)
+    first, second = chat["requests"]
+    if chat["provider"] == "fireworks":
+        assert "response_format" not in first and second["response_format"]["json_schema"]["strict"] is True
+    else:
+        assert first["text"]["format"]["strict"] is True

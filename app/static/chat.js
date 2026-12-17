@@ -56,6 +56,7 @@ function orderText(order) {
   const items = order.items.map((item) => `${item.quantity}× ${item.name}`).join(', ');
   let text = `${order.order_id} · ${ORDER_STATUS[order.status] || order.status} · ${items}`;
   if (order.shipment) {
+    if (order.shipment.shipped_at) text += ` · shipped ${order.shipment.shipped_at.slice(0, 10)}`;
     text += ` · ${order.shipment.carrier} ${order.shipment.tracking_number} (${order.shipment.status.replaceAll('_', ' ')}`;
     text += order.shipment.estimated_delivery ? `, est. ${order.shipment.estimated_delivery})` : ')';
   }

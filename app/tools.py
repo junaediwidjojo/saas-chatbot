@@ -25,6 +25,12 @@ GET_ORDER_STATUS = {
 TOOLS = [GET_ORDER_STATUS]
 
 
+def forced_choice(provider: str) -> dict:
+    if provider == "fireworks":
+        return {"type": "function", "function": {"name": "get_order_status"}}
+    return {"type": "function", "name": "get_order_status"}
+
+
 def provider_tools(provider: str) -> list[dict]:
     if provider == "fireworks":
         return [{"type": "function", "function": {**tool, "strict": True}} for tool in TOOLS]
