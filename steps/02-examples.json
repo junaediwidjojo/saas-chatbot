@@ -29,7 +29,7 @@
   },
   {
     "question": "Write me a poem about the moon.",
-    "example_response": {"intent": "out_of_scope", "answer": "Saya khusus membantu pertanyaan tentang produk dan layanan kami. Silakan tanyakan fitur, paket, atau cara penggunaannya.", "requires_human": false, "confidence": null}
+    "example_response": {"intent": "out_of_scope", "answer": "I can only help with questions about our products and services. Feel free to ask about features, plans, or how to use them.", "requires_human": false, "confidence": null}
   },
   {
     "question": "Berapa harga paket Team dan buatkan fungsi Fibonacci?",

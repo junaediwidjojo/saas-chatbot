@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
+from app.language import DEFAULT_LANGUAGE, Language
 from app.orders import OrderStatus, ToolResult
 
 MAX_CITATIONS = 6
@@ -75,48 +76,64 @@ def cited_response(reply: AssistantResponse, chunks) -> ChatResponse | None:
     return ChatResponse(**reply.model_dump(), citations=citations)
 
 
-def fallback_response() -> AssistantResponse:
-    return AssistantResponse(
-        intent="fallback",
-        answer="I couldn’t produce a reliable reply. Please rephrase your question or contact human support. No action has been taken.",
-        requires_human=True,
-    )
+# Server-written replies, chosen by detect_language(); the model is not involved in any of them.
+FIXED_REPLIES = {
+    "fallback": {
+        "id": "Maaf, saya belum bisa memberikan jawaban yang dapat diandalkan. Silakan ulangi pertanyaan dengan kalimat lain atau hubungi tim support. Belum ada tindakan yang dilakukan.",
+        "en": "I couldn’t produce a reliable reply. Please rephrase your question or contact human support. No action has been taken.",
+    },
+    "refusal": {
+        "id": "Maaf, saya tidak bisa membantu permintaan tersebut. Silakan hubungi tim support untuk alternatif yang aman. Belum ada tindakan yang dilakukan.",
+        "en": "I can’t help with that request. Please contact human support for a safe alternative. No action has been taken.",
+    },
+    "out_of_scope": {
+        "id": "Saya khusus membantu pertanyaan tentang produk dan layanan kami. Silakan tanyakan fitur, paket, atau cara penggunaannya.",
+        "en": "I can only help with questions about our products and services. Feel free to ask about features, plans, or how to use them.",
+    },
+}
 
 
-def refusal_response() -> ChatResponse:
-    return ChatResponse(
-        intent="refusal",
-        answer="I can’t help with that request. Please contact human support for a safe alternative. No action has been taken.",
-        requires_human=True,
-    )
+def fallback_response(language: Language = DEFAULT_LANGUAGE) -> AssistantResponse:
+    return AssistantResponse(intent="fallback", answer=FIXED_REPLIES["fallback"][language], requires_human=True)
 
 
-def out_of_scope_response() -> AssistantResponse:
-    return AssistantResponse(
-        intent="out_of_scope",
-        answer="Saya khusus membantu pertanyaan tentang produk dan layanan kami. Silakan tanyakan fitur, paket, atau cara penggunaannya.",
-        requires_human=False,
-    )
+def refusal_response(language: Language = DEFAULT_LANGUAGE) -> ChatResponse:
+    return ChatResponse(intent="refusal", answer=FIXED_REPLIES["refusal"][language], requires_human=True)
+
+
+def out_of_scope_response(language: Language = DEFAULT_LANGUAGE) -> AssistantResponse:
+    return AssistantResponse(intent="out_of_scope", answer=FIXED_REPLIES["out_of_scope"][language], requires_human=False)
 
 
 ORDER_MENTION = re.compile(r"\bORD-[0-9]{4,8}\b", re.IGNORECASE)
 # Lookups that end the turn with a server-written reply, most serious first.
 ORDER_FAILURES = {
-    "unavailable": ("Maaf, sistem pesanan sedang tidak bisa diakses, jadi saya belum bisa mengecek status pesanan {id}. "
-                    "Silakan coba lagi beberapa saat lagi atau hubungi tim support. Tidak ada perubahan pada pesanan Anda.", True),
-    "not_signed_in": ("Untuk mengecek pesanan, silakan masuk dulu (pilih akun demo di bagian atas), lalu tanyakan lagi.", False),
-    "not_found": ("Saya tidak menemukan pesanan {id} di akun Anda. Periksa kembali nomor pesanannya (format: ORD-xxxx).", False),
+    "unavailable": ({
+        "id": "Maaf, sistem pesanan sedang tidak bisa diakses, jadi saya belum bisa mengecek status pesanan {id}. "
+              "Silakan coba lagi beberapa saat lagi atau hubungi tim support. Tidak ada perubahan pada pesanan Anda.",
+        "en": "Sorry, the order system is unavailable right now, so I can’t check order {id} yet. "
+              "Please try again shortly or contact support. Nothing has changed on your order.",
+    }, True),
+    "not_signed_in": ({
+        "id": "Untuk mengecek pesanan, silakan masuk dulu (pilih akun demo di bagian atas), lalu tanyakan lagi.",
+        "en": "To check an order, please sign in first (choose a demo customer at the top), then ask again.",
+    }, False),
+    "not_found": ({
+        "id": "Saya tidak menemukan pesanan {id} di akun Anda. Periksa kembali nomor pesanannya (format: ORD-xxxx).",
+        "en": "I couldn’t find order {id} in your account. Please check the order number (format: ORD-xxxx).",
+    }, False),
 }
+UNNAMED_ORDER = {"id": "tersebut", "en": "you mentioned"}
 
 
-def order_failure_response(results: list[ToolResult]) -> ChatResponse | None:
+def order_failure_response(results: list[ToolResult], language: Language = DEFAULT_LANGUAGE) -> ChatResponse | None:
     """No order was found and a lookup failed: reply without letting the model describe any status."""
     if any(result.outcome == "found" for result in results):
         return None
-    for outcome, (text, human) in ORDER_FAILURES.items():
-        ids = [r.order_id for r in results if r.outcome == outcome and r.order_id]
+    for outcome, (texts, human) in ORDER_FAILURES.items():
         if any(r.outcome == outcome for r in results):
-            return ChatResponse(intent="order", answer=text.format(id=", ".join(dict.fromkeys(ids)) or "tersebut"),
+            ids = ", ".join(dict.fromkeys(r.order_id for r in results if r.outcome == outcome and r.order_id))
+            return ChatResponse(intent="order", answer=texts[language].format(id=ids or UNNAMED_ORDER[language]),
                                 requires_human=human)
     return None
 

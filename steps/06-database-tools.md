@@ -144,7 +144,33 @@ Live after the fix:
 
 Tests: 340 passed.
 
+### Follow-up: reply in the customer's language (2026-12-17)
+
+Fixed replies used to be fixed in one language. Fallback and refusal were English (from Step 02); the scope, order and photo replies were Indonesian. Fixed replies exist exactly when the model failed, refused, or must not answer, so their language can't come from the model.
+
+- **Detection in code.** `app/language.py` counts common Indonesian and English words in the latest customer message. On a tie, it checks earlier customer messages, and otherwise uses the default, Indonesian. There is no new dependency.
+- **Fixed replies.** Every server-written reply (fallback, refusal, out of scope, the three order failures, the four photo outcomes) exists in both languages and follows the detected one.
+- **Model answers.** The brand rules (“respond primarily in Indonesian”) plus Indonesian evidence made the model answer English questions in Indonesian. The detected language is now stated last in the instructions (`REPLY LANGUAGE: English`), and `support-v8` says to translate evidence and tool results. Order timestamps are UTC, so the model gives dates, or labels a time as UTC.
+- **Found along the way: an invented order number.** Asked “klo mau ganti ke web mode gimana kak?”, the model once called `get_order_status` with an `ORD-0000` nobody typed. The tool now accepts only order numbers that appear in the customer's own messages (the current message or earlier user messages; assistant text doesn't count). Anything else returns `invalid_arguments` without a query.
+
+Live:
+
+| Question | Answer |
+|---|---|
+| “When was my order ORD-1001 shipped?” | English, 11 Dec |
+| “How much is the Silver plan?” | English, cited |
+| “Where is my order ORD-1001?” as Budi | English “not found” |
+| “Write me a poem about the moon.” | English scope reply |
+| “tolong buatkan puisi tentang bulan” | Indonesian scope reply |
+| Slang Web Mode question, twice | Web Mode steps, no lookup |
+
+Tests: 366 passed.
+
 ### Limitations
+
+- Only Indonesian and English are detected. Another language gets Indonesian fixed replies; the model usually still answers in the customer's language. Mixed or very short messages fall back to earlier messages, then to Indonesian.
+- Retrieval is keyword-based, so an English question over Indonesian guides finds fewer matches. “How do I switch to web mode?” missed the exact menu path that the Indonesian question found. Translating the query, or vector search, would help; that belongs to a retrieval step.
+
 
 - **No real authentication.** Anyone using the local UI can pick any demo customer. Sessions are in memory: they're lost on restart, capped at 100, and have no expiry. Step 07 replaces this with real authentication.
 - **The mention guard is lexical.** It blocks order numbers that weren't looked up, but it cannot check that the model's wording matches the database (for example, “delivered” for a shipped order). The order card shows the database's truth beside the answer.

@@ -118,20 +118,25 @@ class PostgresOrders:
             raise DatabaseUnavailable(type(error).__name__) from None
 
 
-async def get_order_status(repository: OrderRepository, customer_id: int | None, arguments: str) -> ToolResult:
-    """customer_id comes from the server session, never from the model's arguments."""
+async def get_order_status(repository: OrderRepository, customer_id: int | None, arguments: str,
+                           customer_order_ids: frozenset[str] | None = None) -> ToolResult:
+    """customer_id comes from the server session; customer_order_ids from the customer's own messages."""
     started = time.monotonic()
-    result = await _lookup(repository, customer_id, arguments)
+    result = await _lookup(repository, customer_id, arguments, customer_order_ids)
     # Outcome and timing only: no order IDs, arguments, or customer data in logs.
     log.info("tool=get_order_status outcome=%s ms=%d", result.outcome, (time.monotonic() - started) * 1000)
     return result
 
 
-async def _lookup(repository, customer_id, arguments) -> ToolResult:
+async def _lookup(repository, customer_id, arguments, customer_order_ids) -> ToolResult:
     try:
         args = OrderStatusArgs.model_validate_json(arguments)
     except ValidationError:
         return ToolResult(outcome="invalid_arguments", detail="order_id must look like ORD-1234.")
+    if customer_order_ids is not None and args.order_id not in customer_order_ids:
+        # The model invented or guessed a number; nothing is queried.
+        return ToolResult(outcome="invalid_arguments",
+                          detail="Only order numbers the customer wrote can be looked up. Ask the customer for it.")
     if customer_id is None:
         return ToolResult(outcome="not_signed_in", order_id=args.order_id)
     try:

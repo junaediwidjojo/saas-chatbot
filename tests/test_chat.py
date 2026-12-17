@@ -117,8 +117,8 @@ def test_sdk_round_trip_and_single_turn_boundary(provider, isolate_configuration
         client.post("/chat", json={"message": "Second question"})
     first, second = provider["requests"]
     if isolate_configuration == "fireworks":
-        assert first["messages"] == [{"role": "system", "content": prompt}, evidence_message(), {"role": "user", "content": "Hello"}]
-        assert second["messages"] == [{"role": "system", "content": prompt}, evidence_message(), {"role": "user", "content": "Second question"}]
+        assert first["messages"] == [{"role": "system", "content": prompt + main.language_instruction("en")}, evidence_message(), {"role": "user", "content": "Hello"}]
+        assert second["messages"] == [{"role": "system", "content": prompt + main.language_instruction("id")}, evidence_message(), {"role": "user", "content": "Second question"}]
         format_config = first["response_format"]["json_schema"]
         assert first["response_format"]["type"] == "json_schema"
         assert first["reasoning_effort"] == "none"
@@ -127,7 +127,7 @@ def test_sdk_round_trip_and_single_turn_boundary(provider, isolate_configuration
     else:
         assert first["input"] == [evidence_message(), {"role": "user", "content": "Hello"}]
         assert second["input"] == [evidence_message(), {"role": "user", "content": "Second question"}]
-        assert first["instructions"] == prompt
+        assert first["instructions"] == prompt + main.language_instruction("en")
         format_config = first["text"]["format"]
         assert format_config["type"] == "json_schema"
         assert first["store"] is False
@@ -193,7 +193,7 @@ def test_empty_and_incomplete_replies_are_not_success(provider, text, response_s
     with TestClient(main.app) as client:
         response = client.post("/chat", json={"message": "Hello"})
     assert response.status_code == 200
-    assert response.json() == {**main.fallback_response().model_dump(), "citations": [], "orders": []}
+    assert response.json() == {**main.fallback_response("en").model_dump(), "citations": [], "orders": []}
     assert len(provider["requests"]) == 2
 
 
@@ -223,7 +223,7 @@ def test_invalid_output_is_bounded_and_never_leaked(provider, invalid):
     with TestClient(main.app) as client:
         response = client.post("/chat", json={"message": "Hello"})
     assert response.status_code == 200
-    assert response.json() == {**main.fallback_response().model_dump(), "citations": [], "orders": []}
+    assert response.json() == {**main.fallback_response("en").model_dump(), "citations": [], "orders": []}
     assert len(provider["requests"]) == 2
     assert "PRIVATE SECRET" not in response.text
     assert "previous generation was invalid" in json.dumps(provider["requests"][1])
@@ -300,7 +300,7 @@ def test_out_of_scope_replaces_model_content_without_escalation(provider, questi
     with TestClient(main.app) as client:
         response = client.post("/chat", json={"message": question})
     assert response.status_code == 200
-    assert response.json() == {**main.out_of_scope_response().model_dump(), "citations": [], "orders": []}
+    assert response.json() == {**main.out_of_scope_response(main.detect_language(question)).model_dump(), "citations": [], "orders": []}
     assert "is_fibonacci" not in response.text
     assert len(provider["requests"]) == 1
 

@@ -48,13 +48,14 @@ class ToolCall:
 class ToolContext:
     repository: OrderRepository
     customer_id: int | None  # From the server session only.
+    customer_order_ids: frozenset[str] | None = None  # Order numbers in the customer's own messages.
 
 
 async def execute(call: ToolCall, context: ToolContext) -> ToolResult:
     if call.name != "get_order_status":
         log.warning("tool=unknown outcome=unknown_tool")
         return ToolResult(outcome="unknown_tool", detail="Only get_order_status is available.")
-    return await get_order_status(context.repository, context.customer_id, call.arguments)
+    return await get_order_status(context.repository, context.customer_id, call.arguments, context.customer_order_ids)
 
 
 def call_messages(provider: str, calls: list[ToolCall]) -> list[dict]:

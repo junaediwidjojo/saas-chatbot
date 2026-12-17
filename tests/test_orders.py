@@ -416,3 +416,48 @@ def test_forced_lookup_on_fireworks_drops_the_json_schema_for_that_call_only(cha
         assert "response_format" not in first and second["response_format"]["json_schema"]["strict"] is True
     else:
         assert first["text"]["format"]["strict"] is True
+
+
+@pytest.mark.parametrize("message, expected", [
+    ("Where is my order ORD-1001?", "the order system is unavailable"),
+    ("Pesanan ORD-1001 saya sudah sampai mana?", "sistem pesanan sedang tidak bisa diakses"),
+])
+def test_fixed_order_replies_follow_the_customer_language(chat, message, expected):
+    sign_in(chat, "ayu")
+    chat["orders"].down = True
+    chat["script"] = [call()]
+    assert expected in ask(chat, message)["answer"]
+
+
+def test_english_customer_gets_english_not_found(chat):
+    sign_in(chat, "budi")
+    chat["script"] = [call()]
+    assert ask(chat, "When will ORD-1001 be shipped?")["answer"].startswith("I couldn’t find order ORD-1001")
+
+
+def test_model_invented_order_number_is_never_queried(chat):
+    sign_in(chat, "ayu")
+    chat["script"] = [call(arguments='{"order_id": "ORD-0000"}'), reply(GENERAL_REPLY)]
+    body = ask(chat, "klo mau ganti ke web mode gimana kak?")
+    assert chat["orders"].calls == []
+    assert tool_outputs(chat, 1)[0]["outcome"] == "invalid_arguments"
+    assert body["intent"] == "general"  # The model answers; no "order not found" reply for a number nobody typed.
+
+
+def test_order_number_from_an_earlier_customer_message_can_be_looked_up(chat):
+    sign_in(chat, "ayu")
+    chat["script"] = [call(), reply(ORDER_REPLY)]
+    response = chat["client"].post("/chat", json={
+        "message": "Kapan sampainya?",
+        "history": [{"role": "user", "content": "Pesanan saya ORD-1001"},
+                    {"role": "assistant", "content": "Baik, ada yang bisa dibantu?"}]})
+    assert response.json()["intent"] == "order" and chat["orders"].calls == [(AYU, "ORD-1001")]
+
+
+def test_order_numbers_written_by_the_assistant_do_not_count(chat):
+    sign_in(chat, "budi")
+    chat["script"] = [call(), reply(GENERAL_REPLY)]
+    chat["client"].post("/chat", json={
+        "message": "Yang tadi statusnya apa?",
+        "history": [{"role": "user", "content": "Halo"}, {"role": "assistant", "content": "Contoh: ORD-1001"}]})
+    assert chat["orders"].calls == []
